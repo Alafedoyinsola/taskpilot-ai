@@ -4,7 +4,7 @@
 
 > **Hackathon**: Celo — Agents on Open Rails<br>
 > **Track**: Build with buy<br>
-> **Status**: Core pipeline, safety controls, full offline test suite (165/165 passing across 6 test suites), ERC-8004 identity verification (`Agent ID 9964`), and `@celo/buy` x402 payment settlement verified on Celo Mainnet. Live payments remain disabled by default behind an interactive user confirmation prompt and process-level execution gate.
+> **Status**: Core pipeline, safety controls, full offline test suite (195 checks across 7 test suites), ERC-8004 identity verification (`Agent ID 9964`), and `@celo/buy` x402 payment settlement verified on Celo Mainnet. Live payments remain disabled by default behind an interactive user confirmation prompt and process-level execution gate.
 
 ---
 
@@ -140,6 +140,19 @@ cp .env.example .env
 ```
 By default, `ENABLE_PAID_EXECUTION` is omitted or set to `false`, keeping paid execution disabled.
 
+| Variable | Used by | Purpose |
+| :--- | :--- | :--- |
+| `ENABLE_PAID_EXECUTION` | Terminal agent | `true` allows live x402 payments after the `[y/N]` prompt. Default off |
+| `CELO_RPC_URL` | Identity service | Celo Mainnet RPC (default `https://forno.celo.org`) |
+| `ERC8004_AGENT_ID` | Identity service | Agent ID to verify (`9964`) |
+| `ERC8004_REGISTRY_ADDRESS` | Identity service | ERC-8004 identity registry |
+| `AGENT_WALLET_ADDRESS` | Identity service, Sepolia script | Expected owner / agent wallet |
+| `AGENT_PRIVATE_KEY` | Sepolia attribution script only | Dedicated testnet key. Only read when `SEND_TEST_TRANSACTION=true` |
+| `SEND_TEST_TRANSACTION` | Sepolia attribution script only | `true` to broadcast the test transaction. Default is dry run |
+| `PORT` | Browser demo | HTTP port (default `3000`) |
+
+`AI_MODEL`, `AI_API_KEY`, `X402_FACILITATOR_URL`, `CELO_USDC_ADDRESS` and `CELO_CHAIN_ID` appear in `.env.example` but are not read by the current code. Paid inference goes through your local `@celo/buy` profile instead.
+
 ### TypeScript Compilation Check
 Verify type integrity with zero errors:
 ```bash
@@ -147,10 +160,11 @@ npx tsc --noEmit
 ```
 
 ### Running Offline Unit Tests
-Run the entire offline test suite (165 tests across 6 test suites, 100% mocked, $0 spent):
+Run the entire offline test suite (195 checks across 7 test suites, 100% mocked, $0 spent):
 ```bash
-npx tsx --test src/agent/executor.test.ts src/services/cencoriService.test.ts src/services/quoteService.test.ts src/config/attribution.test.ts src/payments/sepoliaAttributionTest.test.ts src/services/identityService.test.ts
+npx tsx --test src/agent/executor.test.ts src/services/cencoriService.test.ts src/services/quoteService.test.ts src/config/attribution.test.ts src/payments/sepoliaAttributionTest.test.ts src/services/identityService.test.ts src/server.test.ts
 ```
+Each suite prints a `Tests Completed: N / N passed` summary and exits non-zero on any failure.
 
 Test coverage includes:
 * **Executor**: 32 tests covering step planning, probe error handling, approval decline, disabled flag, and report synthesis.
@@ -159,6 +173,7 @@ Test coverage includes:
 * **Sepolia Attribution Guards**: 15 tests covering address matching, hex formatting, and gas threshold validation.
 * **Quote Service**: 7 tests covering 402 challenge parsing, amount math, and recipient validation.
 * **Attribution**: 4 tests covering ERC-8021 metadata encoding and decoding via `@celo/attribution-tags`.
+* **Browser Demo Server**: 30 tests covering routing, method handling, input validation, size limits and the read-only health response.
 
 ### Running the Interactive Agent
 Run the interactive terminal interface:
@@ -173,6 +188,22 @@ npm start
    ```
 3. Enter `y` to authorize or `n` to decline. In default mode, spend authorization is recorded in dry-run mode and the report completes.
 
+### Running the Browser Demo
+A read-only web interface is also included:
+```bash
+npm run serve        # http://localhost:3000 (set PORT to change)
+# hot reload: npm run dev:web
+```
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Browser demo UI |
+| `GET` | `/api/health` | Service status (`readOnly: true`, `paidExecution: false`) |
+| `POST` | `/api/plan` | `{ "task": "..." }` → deterministic 4-step plan (max 500 characters) |
+| `POST` | `/api/research` | Plan plus live Celo DeFi data from DefiLlama (8 s timeout) |
+
+The browser demo never makes x402 payments; paid inference is only available through the interactive terminal agent.
+
 ### Optional: Enabling Live Paid Execution
 To enable real mainnet inference calls:
 1. Ensure your local `@celo/buy` profile has a small USDC balance on Celo Mainnet:
@@ -184,6 +215,21 @@ To enable real mainnet inference calls:
    ENABLE_PAID_EXECUTION=true
    ```
 3. Run `npm start` and enter `y` when prompted for approval.
+
+---
+
+### Project Structure
+| Path | Role |
+| :--- | :--- |
+| `src/index.ts` | Interactive terminal agent |
+| `src/server.ts` | Read-only browser demo server |
+| `src/agent/planner.ts`, `executor.ts` | 4-step planning and execution pipeline |
+| `src/services/researchService.ts` | DefiLlama Celo protocol data |
+| `src/services/quoteService.ts`, `cencoriService.ts` | x402 challenge validation and `@celo/buy` invocation |
+| `src/services/identityService.ts` | Read-only ERC-8004 identity checks |
+| `src/config/attribution.ts` | ERC-8021 attribution suffix |
+| `src/payments/sepoliaAttributionTest.ts` | Gated Celo Sepolia attribution test transaction |
+| `scripts/register-agent.html` | Browser page for reviewing and broadcasting the ERC-8004 registration |
 
 ---
 
